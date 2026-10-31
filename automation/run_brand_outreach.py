@@ -25,6 +25,7 @@ import sys
 # Add project root to path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
+from config.smtp_settings import resolve_smtp as _smtp  # admin-panel Brevo login, env fallback
 
 from automation.multi_brand_outreach import MultiBrandOutreachCampaign, BRAND_DISCOVERY_STRATEGIES
 
@@ -163,8 +164,8 @@ class BrandOutreachRunner:
         self.smtp_config = {
             'smtp_server': 'smtp-relay.brevo.com',
             'smtp_port': 587,
-            'username': os.getenv('BREVO_SMTP_USER', ''),
-            'password': os.getenv('BREVO_SMTP_PASSWORD', '')
+            'username': _smtp()['username'],
+            'password': _smtp()['password']
         }
     
     def _load_email_template(self):

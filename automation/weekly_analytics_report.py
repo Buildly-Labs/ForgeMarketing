@@ -107,12 +107,14 @@ def generate_outreach_analytics():
 def generate_website_analytics():
     """Generate website analytics from real analytics dashboard"""
     try:
-        from automation.real_analytics_dashboard import RealAnalyticsDashboard
-        
-        dashboard = RealAnalyticsDashboard()
-        
-        # Get comprehensive analytics for all brands
-        all_analytics = dashboard.get_all_brand_analytics()
+        import asyncio
+
+        from automation.analytics.multi_brand_analytics import analytics_collector
+
+        # Per-brand analytics for the last week (the collector the dashboard uses)
+        all_analytics = asyncio.run(analytics_collector.collect_all_brands_analytics(days_back=7))
+        all_analytics = {k: v for k, v in all_analytics.items()
+                         if k != 'summary' and isinstance(v, dict)}
         
         # Filter for weekly data (if available)
         weekly_analytics = {}

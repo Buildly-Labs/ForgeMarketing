@@ -2,13 +2,13 @@
 # Configuration for Ollama AI integration and content generation
 
 ollama:
-  # Set OLLAMA_HOST env var to override (default: http://localhost:11434)
-  base_url: "http://localhost:11434"
+  # OLLAMA_HOST in .env wins; all AI runs on alderaan.home
+  base_url: "http://alderaan.home:11434"
   
   # Model Configuration
-  default_model: "llama3.2:1b"
+  default_model: "qwen2.5:7b"
   available_models:
-    - name: "llama3.2:1b"
+    - name: "qwen2.5:7b"
       purpose: "general content generation"
       max_tokens: 2048
       context_window: 4096

@@ -12,6 +12,13 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 import yaml
 
+try:  # cron runs have no environment: read the project's .env (OLLAMA_HOST, OLLAMA_MODEL)
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent.parent.parent / '.env')
+except ImportError:
+    pass
+
 
 def _get_ai_config(key, default=None):
     """Get AI config from DB (if Flask context available) or fall back to env var."""
@@ -175,11 +182,11 @@ class AIContentGenerator:
             'ollama': {
                 # generate methods read ollama.default_model; keep it here so the
                 # generator still works when config/ai_config.yaml is absent.
-                'default_model': 'llama3.2:1b',
+                'default_model': os.getenv('OLLAMA_MODEL', 'llama3.2:1b'),
                 'models': {
-                    'content_generation': 'llama3.2:1b',
-                    'social_media': 'llama3.2:1b',
-                    'outreach': 'llama3.2:1b'
+                    'content_generation': os.getenv('OLLAMA_MODEL', 'llama3.2:1b'),
+                    'social_media': os.getenv('OLLAMA_MODEL', 'llama3.2:1b'),
+                    'outreach': os.getenv('OLLAMA_MODEL', 'llama3.2:1b')
                 },
                 'generation_settings': {
                     'temperature': 0.7,
