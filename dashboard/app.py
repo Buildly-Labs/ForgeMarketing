@@ -203,6 +203,30 @@ else:
     _db_path = os.path.join(project_root, 'data', 'marketing_dashboard.db')
     app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + _db_path
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['GROWTH_REPORT_ROOTS'] = [
+    value for value in os.getenv('GROWTH_REPORT_ROOTS', '').split(os.pathsep) if value
+]
+app.config['GROWTH_REPORT_SIGNING_KEY'] = os.getenv('GROWTH_REPORT_SIGNING_KEY')
+app.config['GROWTH_REPORT_LINK_TTL'] = int(os.getenv('GROWTH_REPORT_LINK_TTL', '600'))
+app.config['GROWTH_REPORT_SECURE_COOKIE'] = os.getenv(
+    'GROWTH_REPORT_SECURE_COOKIE', 'true'
+).lower() in {'1', 'true', 'yes'}
+app.config['GOOGLE_CALENDAR_CLIENT_CONFIG_REF'] = os.getenv(
+    'GOOGLE_CALENDAR_CLIENT_CONFIG_REF'
+)
+app.config['GOOGLE_CALENDAR_REDIRECT_URI'] = os.getenv(
+    'GOOGLE_CALENDAR_REDIRECT_URI'
+)
+app.config['GOOGLE_CALENDAR_TOKEN_REF_PREFIX'] = os.getenv(
+    'GOOGLE_CALENDAR_TOKEN_REF_PREFIX',
+    'keychain://forgemarketing-google-calendar',
+)
+app.config['GOOGLE_CALENDAR_VERIFIER_REF_PREFIX'] = os.getenv(
+    'GOOGLE_CALENDAR_VERIFIER_REF_PREFIX',
+    'keychain://forgemarketing-google-oauth',
+)
+app.config['FOCUS_DB_PATH'] = os.getenv('FOCUS_DB_PATH')
+app.config['YAVIN_DB_PATH'] = os.getenv('YAVIN_DB_PATH')
 
 # Initialize database
 from dashboard.models import db, User
@@ -241,6 +265,8 @@ from dashboard.admin_api import admin_bp
 from dashboard.marketing_calendar_api import marketing_calendar_bp
 from dashboard.lead_radar_api import lead_api_bp
 from dashboard.auth import auth_bp
+from dashboard.growth_api import growth_api_bp
+from dashboard.calendar_onboarding_api import calendar_onboarding_bp
 
 # Import Lead Radar models so SQLAlchemy metadata includes these tables.
 from dashboard import lead_radar_models  # noqa: F401
@@ -249,6 +275,8 @@ app.register_blueprint(admin_bp)
 app.register_blueprint(marketing_calendar_bp)
 app.register_blueprint(lead_api_bp)
 app.register_blueprint(auth_bp)
+app.register_blueprint(growth_api_bp)
+app.register_blueprint(calendar_onboarding_bp)
 
 # Load The Index custom module locally. Keep this isolated and optional.
 THE_INDEX_MODULE_ENABLED = os.getenv('ENABLE_THE_INDEX_MODULE', 'true').lower() in {'1', 'true', 'yes'}
@@ -263,6 +291,19 @@ if THE_INDEX_MODULE_ENABLED:
         logger.info("✅ The Index custom module enabled")
     except Exception as e:
         logger.warning(f"⚠️  The Index custom module not loaded: {e}")
+
+
+# Quarterly Room matching intake (First City Foundry). Independent of The Index.
+QUARTERLY_ROOM_ENABLED = os.getenv('ENABLE_QUARTERLY_ROOM_MODULE', 'true').lower() in {'1', 'true', 'yes'}
+if QUARTERLY_ROOM_ENABLED:
+    try:
+        from custom_modules.quarterly_room import models as quarterly_room_models  # noqa: F401
+        from custom_modules.quarterly_room.api import quarterly_room_bp
+
+        app.register_blueprint(quarterly_room_bp)
+        logger.info("✅ Quarterly Room intake module enabled")
+    except Exception as e:
+        logger.warning(f"⚠️  Quarterly Room module not loaded: {e}")
 
 
 def _get_user_brand_context():
@@ -938,6 +979,7 @@ class MarketingDashboard:
             # Initialize cron manager and register scripts
             cron_manager = CentralizedCronManager()
             cron_manager.register_automation_scripts()
+            cron_install = getattr(cron_manager, 'install_system_crons', lambda: None)()
             
             # Get combined cron status (managed + system)
             cron_status = cron_manager.get_combined_cron_status()

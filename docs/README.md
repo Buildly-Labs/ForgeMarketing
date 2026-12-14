@@ -4,6 +4,9 @@
 
 All active technical documentation lives in [devdocs/](../devdocs/README.md).
 
+- [FORGEMARKETING_REUSE_AUDIT.md](FORGEMARKETING_REUSE_AUDIT.md) - Authority
+  map for reusing and consolidating existing marketing capabilities
+
 ## Operations Documentation
 
 - [intern-workflow.md](intern-workflow.md) - Day-to-day and weekly intern workflow

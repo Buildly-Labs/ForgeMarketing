@@ -1,0 +1,5 @@
+# Only explicitly listed files are read. Relative paths resolve from this file.
+# Copy this file outside Git when local paths reveal private workspace topology.
+launchpad_registries: []
+buildly_manifests:
+  - ../BUILDLY.yaml

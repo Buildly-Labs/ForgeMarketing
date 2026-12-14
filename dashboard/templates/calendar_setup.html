@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="max-w-3xl mx-auto p-6" x-data="calendarSetup()" x-init="init()">
+  <h1 class="text-2xl font-semibold">Marketing calendar</h1>
+  <p class="mt-2 text-gray-600">Connect an account, preview its calendars, then choose where approved marketing work should be scheduled.</p>
+  <a class="mt-3 inline-block text-blue-700 underline" href="/growth/marketing-context">Review Marketing Context and websites</a>
+  <div class="mt-6 rounded-lg border bg-white p-5">
+    <label class="block text-sm font-medium">Organization</label>
+    <select class="mt-1 mb-4 w-full rounded border p-2" x-model="organizationId" @change="loadAccounts">
+      <template x-for="organization in organizations" :key="organization.id">
+        <option :value="organization.id" x-text="organization.display_name"></option>
+      </template>
+    </select>
+    <label class="block text-sm font-medium">Google account email</label>
+    <input class="mt-1 w-full rounded border p-2" type="email" x-model="email" placeholder="you@example.com">
+    <button class="mt-4 rounded bg-blue-600 px-4 py-2 text-white" @click="connect">Connect Google Calendar</button>
+    <p class="mt-3 text-sm text-gray-600" x-text="message"></p>
+    <div class="mt-4 space-y-2" x-show="accounts.length">
+      <p class="text-sm font-medium">Connected accounts</p>
+      <template x-for="account in accounts" :key="account.id">
+        <button class="w-full rounded border p-3 text-left" @click="loadCalendars(account)" type="button">
+          <span class="font-medium" x-text="account.account_email"></span>
+          <span class="ml-2 text-sm text-green-700" x-text="account.status"></span>
+        </button>
+      </template>
+    </div>
+  </div>
+  <div class="mt-6 space-y-3" x-show="calendars.length">
+    <h2 class="text-lg font-semibold">Choose a calendar</h2>
+    <template x-for="calendar in calendars" :key="calendar.external_id">
+      <article class="flex items-center justify-between rounded-lg border bg-white p-4">
+        <div><div class="font-medium" x-text="calendar.display_name"></div><div class="text-sm text-gray-500" x-text="calendar.timezone"></div></div>
+        <button class="rounded border px-3 py-2" @click="selectCalendar(calendar)">Use this calendar</button>
+      </article>
+    </template>
+  </div>
+  <div class="mt-6 rounded-lg border bg-white p-5" x-show="selectedCalendars.length">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <h2 class="text-lg font-semibold">Weekly brand plan</h2>
+        <p class="text-sm text-gray-600">Create the smallest useful next actions from each configured brand's current readiness.</p>
+      </div>
+      <button class="rounded bg-purple-700 px-4 py-2 text-white" @click="generatePlanning" type="button">Build weekly plan</button>
+    </div>
+    <div class="mt-4 space-y-3" x-show="planningActions.length">
+      <template x-for="action in planningActions" :key="action.id">
+        <article class="rounded border p-4">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <div class="font-medium" x-text="action.title"></div>
+              <div class="mt-1 text-sm text-gray-600" x-text="action.description"></div>
+              <div class="mt-2 text-xs text-gray-500" x-text="action.rationale"></div>
+            </div>
+            <span class="rounded bg-gray-100 px-2 py-1 text-xs" x-text="action.status"></span>
+          </div>
+          <div class="mt-3 flex gap-2" x-show="action.status === 'suggested'">
+            <button class="rounded bg-green-700 px-3 py-2 text-white" @click="decidePlanningAction(action, 'accept')" type="button">Accept</button>
+            <button class="rounded border px-3 py-2" @click="decidePlanningAction(action, 'reject')" type="button">Dismiss</button>
+          </div>
+          <div class="mt-3 rounded bg-gray-50 p-3" x-show="action.action_type === 'plan_weekly_content' && action.status === 'ready'">
+            <label class="block text-sm font-medium">Choose the campaign for this idea</label>
+            <div class="mt-2 flex flex-col gap-2 sm:flex-row">
+              <select class="min-w-0 flex-1 rounded border p-2" x-model="action.campaign_id">
+                <option value="">Select a campaign</option>
+                <template x-for="campaign in (action.campaigns || [])" :key="campaign.id">
+                  <option :value="campaign.id" x-text="campaign.name"></option>
+                </template>
+              </select>
+              <button class="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-50" :disabled="!action.campaign_id" @click="startContentWork(action)" type="button">Start content idea</button>
+            </div>
+            <p class="mt-2 text-xs text-gray-600" x-show="action.campaignsLoaded && !(action.campaigns || []).length">Create a campaign in the Content Calendar before starting this idea.</p>
+          </div>
+          <a class="mt-3 inline-block text-sm text-blue-700 underline" x-show="action.action_path" :href="action.action_path">Open content idea</a>
+        </article>
+      </template>
+    </div>
+    <p class="mt-3 text-xs text-amber-700">Accepting an action makes it eligible for scheduling preview. It does not publish content or create a calendar event.</p>
+  </div>
+  <div class="mt-6 rounded-lg border bg-white p-5" x-show="selectedCalendars.length">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <h2 class="text-lg font-semibold">Upcoming availability</h2>
+        <p class="text-sm text-gray-600">Read-only preview for the next 14 days. Nothing is scheduled or changed.</p>
+      </div>
+      <button class="rounded bg-gray-800 px-4 py-2 text-white" @click="previewEvents(selectedCalendars[0])" type="button">Refresh preview</button>
+    </div>
+    <div class="mt-4 grid grid-cols-3 gap-3" x-show="availability">
+      <div class="rounded bg-gray-50 p-3"><div class="text-2xl font-semibold" x-text="availability?.event_count || 0"></div><div class="text-sm text-gray-600">Events</div></div>
+      <div class="rounded bg-gray-50 p-3"><div class="text-2xl font-semibold" x-text="availability?.busy_event_count || 0"></div><div class="text-sm text-gray-600">Busy</div></div>
+      <div class="rounded bg-gray-50 p-3"><div class="text-2xl font-semibold" x-text="availability?.all_day_busy_count || 0"></div><div class="text-sm text-gray-600">All-day</div></div>
+    </div>
+    <div class="mt-4 divide-y" x-show="events.length">
+      <template x-for="event in events" :key="event.external_id">
+        <div class="py-3">
+          <div class="font-medium" x-text="event.summary"></div>
+          <div class="text-sm text-gray-600" x-text="formatEventTime(event)"></div>
+        </div>
+      </template>
+    </div>
+    <p class="mt-4 text-sm text-gray-500" x-show="availability && !events.length">No events found in this preview window.</p>
+  </div>
+  <div class="mt-6 rounded-lg border bg-white p-5" x-show="selectedCalendars.length">
+    <div class="flex items-center justify-between gap-4">
+      <div>
+        <h2 class="text-lg font-semibold">Proposed marketing work</h2>
+        <p class="text-sm text-gray-600">Suggestions use open ForgeMarketing actions and workload counts from Focus and Yavin.</p>
+      </div>
+      <button class="rounded bg-indigo-600 px-4 py-2 text-white" @click="generateProposals" type="button">Generate preview</button>
+    </div>
+    <div class="mt-4 grid grid-cols-2 gap-3" x-show="workload">
+      <div class="rounded bg-gray-50 p-3"><div class="text-2xl font-semibold" x-text="workload?.focus?.open_count ?? '—'"></div><div class="text-sm text-gray-600">Open Focus items</div></div>
+      <div class="rounded bg-gray-50 p-3"><div class="text-2xl font-semibold" x-text="workload?.yavin?.open_count ?? '—'"></div><div class="text-sm text-gray-600">Pending Yavin todos</div></div>
+    </div>
+    <div class="mt-4 space-y-3" x-show="proposals.length">
+      <template x-for="proposal in proposals" :key="proposal.id">
+        <article class="rounded border p-4">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <div class="font-medium" x-text="proposal.title"></div>
+              <div class="text-sm text-gray-600" x-text="formatProposalTime(proposal)"></div>
+              <div class="mt-1 text-xs text-gray-500" x-text="`${proposal.duration_minutes} minutes · ${proposal.source_references.join(', ')}`"></div>
+            </div>
+            <span class="rounded bg-gray-100 px-2 py-1 text-xs" x-text="proposal.status"></span>
+          </div>
+          <div class="mt-3 flex gap-2" x-show="proposal.status === 'proposed'">
+            <button class="rounded bg-green-700 px-3 py-2 text-white" @click="decideProposal(proposal, 'approved')" type="button">Approve</button>
+            <button class="rounded border px-3 py-2" @click="decideProposal(proposal, 'rejected')" type="button">Reject</button>
+          </div>
+        </article>
+      </template>
+    </div>
+    <p class="mt-4 text-sm text-gray-500" x-show="proposalPreviewed && !proposals.length">No open ForgeMarketing actions are ready to schedule yet.</p>
+    <p class="mt-3 text-xs text-amber-700">Approving a proposal records your decision only. It does not create a Google Calendar event.</p>
+  </div>
+</section>
+<script>
+function calendarSetup() {
+  return {
+    email: '', message: '', calendars: [], organizations: [], accounts: [], selectedCalendars: [], events: [], availability: null, planningActions: [], proposals: [], workload: null, proposalPreviewed: false, accountId: null,
+    organizationId: new URLSearchParams(location.search).get('organization_id') || '',
+    async init() {
+      const organizationsResponse = await fetch('/api/growth/organizations');
+      const organizationsData = await organizationsResponse.json();
+      this.organizations = organizationsData.organizations || [];
+      if (!this.organizationId && this.organizations.length) this.organizationId = this.organizations[0].id;
+      if (!this.organizations.length) this.message = 'No marketing organization is configured for this account.';
+      this.accountId = new URLSearchParams(location.search).get('account_id');
+      await this.loadAccounts();
+      if (!this.accountId && this.accounts.length === 1) this.accountId = this.accounts[0].id;
+      if (!this.accountId) return;
+      await this.loadCalendars(this.accounts.find(account => account.id === this.accountId));
+    },
+    async loadAccounts() {
+      this.accounts = [];
+      this.calendars = [];
+      if (!this.organizationId) return;
+      const response = await fetch(`/api/growth/calendar/accounts?organization_id=${encodeURIComponent(this.organizationId)}`);
+      const data = await response.json();
+      this.accounts = data.accounts || [];
+      const selectedResponse = await fetch(`/api/growth/calendar/selected?organization_id=${encodeURIComponent(this.organizationId)}`);
+      const selectedData = await selectedResponse.json();
+      this.selectedCalendars = selectedData.calendars || [];
+      if (this.accounts.length) this.message = 'Google Calendar is connected. Select the account to review its calendars.';
+      if (this.selectedCalendars.length) {
+        await this.previewEvents(this.selectedCalendars[0]);
+        await this.loadPlanningActions();
+        await this.loadProposals();
+      }
+    },
+    async loadCalendars(account) {
+      if (!account) return;
+      this.accountId = account.id;
+      this.email = account.account_email;
+      this.message = 'Loading calendars…';
+      const response = await fetch(`/api/growth/calendar/accounts/${this.accountId}/discover`);
+      const data = await response.json();
+      this.calendars = data.calendars || [];
+      this.message = response.ok ? 'Connected. The Marketing calendar is selected; scheduling remains off.' : (data.error || 'Could not load calendars.');
+    },
+    async connect() {
+      this.message = 'Preparing secure Google authorization…';
+      const response = await fetch('/api/growth/calendar/oauth/begin', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({organization_id:this.organizationId, account_email:this.email})});
+      const data = await response.json();
+      if (!response.ok) { this.message = data.error || 'Could not begin connection.'; return; }
+      location.assign(data.authorization_url);
+    },
+    async selectCalendar(calendar) {
+      const response = await fetch(`/api/growth/calendar/accounts/${this.accountId}/select`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({external_id:calendar.external_id})});
+      const data = await response.json();
+      this.message = response.ok ? `${data.calendar.display_name} selected. Scheduling remains off until you enable it.` : (data.error || 'Could not select calendar.');
+      if (response.ok) await this.loadAccounts();
+    },
+    async previewEvents(calendar) {
+      this.message = `Loading the next 14 days from ${calendar.display_name}…`;
+      const response = await fetch(`/api/growth/calendar/selected/${calendar.id}/events-preview`);
+      const data = await response.json();
+      this.events = data.events || [];
+      this.availability = data.availability || null;
+      this.message = response.ok ? `${calendar.display_name} preview loaded. Scheduling remains off.` : (data.error || 'Could not load event preview.');
+    },
+    formatEventTime(event) {
+      if (event.all_day) return `${event.starts_at} — all day`;
+      const start = new Date(event.starts_at);
+      const end = new Date(event.ends_at);
+      return `${start.toLocaleString()} – ${end.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}`;
+    },
+    async loadProposals() {
+      const response = await fetch(`/api/growth/calendar/proposals?organization_id=${encodeURIComponent(this.organizationId)}`);
+      const data = await response.json();
+      this.proposals = data.proposals || [];
+    },
+    async loadPlanningActions() {
+      const response = await fetch(`/api/growth/planning/actions?organization_id=${encodeURIComponent(this.organizationId)}`);
+      const data = await response.json();
+      this.planningActions = data.actions || [];
+      for (const action of this.planningActions) {
+        if (action.action_type === 'plan_weekly_content' && action.status === 'ready') await this.loadActionCampaigns(action);
+      }
+    },
+    async loadActionCampaigns(action) {
+      const response = await fetch(`/api/growth/planning/actions/${action.id}/campaigns`);
+      const data = await response.json();
+      action.campaigns = data.campaigns || [];
+      action.campaign_id = action.campaign_id || '';
+      action.campaignsLoaded = true;
+      if (!response.ok) this.message = data.error || 'Could not load campaigns.';
+    },
+    async generatePlanning() {
+      this.message = 'Building conservative weekly plans from configured brand data…';
+      const response = await fetch('/api/growth/planning/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({organization_id:this.organizationId})});
+      const data = await response.json();
+      await this.loadPlanningActions();
+      this.message = response.ok ? `${data.bundles.length} brand plans ready for review. No content or calendar events were created.` : (data.error || 'Could not build weekly plans.');
+    },
+    async decidePlanningAction(action, decision) {
+      const response = await fetch(`/api/growth/planning/actions/${action.id}/decision`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({decision})});
+      const data = await response.json();
+      if (response.ok) {
+        Object.assign(action, data.action);
+        if (decision === 'accept' && action.action_type === 'plan_weekly_content') await this.loadActionCampaigns(action);
+        this.message = decision === 'accept' ? `${action.title} accepted. Choose its campaign to start the existing content workflow.` : `${action.title} dismissed.`;
+      } else this.message = data.error || 'Could not save your decision.';
+    },
+    async startContentWork(action) {
+      this.message = 'Starting the approved idea in the existing content workflow…';
+      const response = await fetch(`/api/growth/planning/actions/${action.id}/start-content`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({campaign_id:action.campaign_id})});
+      const data = await response.json();
+      if (response.ok) {
+        Object.assign(action, data.action);
+        this.message = `${data.content_idea.title} is ready in the Content Calendar. Nothing was published or scheduled.`;
+      } else this.message = data.error || 'Could not start content work.';
+    },
+    async generateProposals() {
+      this.message = 'Comparing marketing work, workload, and calendar availability…';
+      const response = await fetch('/api/growth/calendar/proposals/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({organization_id:this.organizationId})});
+      const data = await response.json();
+      this.proposalPreviewed = true;
+      this.proposals = data.proposals || [];
+      this.workload = data.workload || null;
+      this.message = response.ok ? `Preview ready. ${data.calendar_writes} calendar events created.` : (data.error || 'Could not generate proposals.');
+    },
+    async decideProposal(proposal, decision) {
+      const response = await fetch(`/api/growth/calendar/proposals/${proposal.id}/decision`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({decision})});
+      const data = await response.json();
+      if (response.ok) {
+        Object.assign(proposal, data.proposal);
+        this.message = `${proposal.title} ${decision}. No calendar event was created.`;
+      } else this.message = data.error || 'Could not save your decision.';
+    },
+    formatProposalTime(proposal) {
+      if (!proposal.suggested_start) return 'No conflict-free time found in the next 15 days';
+      return new Date(proposal.suggested_start).toLocaleString();
+    }
+  }
+}
+</script>
+{% endblock %}

@@ -10,6 +10,10 @@ from dashboard.models import (
     SystemConfig, APICredentialLog, User, UserBrand, BrandTheme,
 )
 from dashboard import lead_radar_models  # noqa: F401
+from dashboard import growth_models  # noqa: F401
+from dashboard import report_models  # noqa: F401
+from dashboard import action_models  # noqa: F401
+from dashboard import calendar_models  # noqa: F401
 
 
 class DatabaseManager:

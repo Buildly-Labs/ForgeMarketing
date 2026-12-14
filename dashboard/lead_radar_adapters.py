@@ -6,9 +6,10 @@ They may collect from approved/public/manual inputs but do not send outreach.
 
 from __future__ import annotations
 
+import logging
 from html import unescape
 from typing import Any, Dict, List
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse, unquote, parse_qs
 import xml.etree.ElementTree as ET
 
 import requests
@@ -17,6 +18,8 @@ try:
     from bs4 import BeautifulSoup
 except Exception:  # pragma: no cover
     BeautifulSoup = None
+
+logger = logging.getLogger(__name__)
 
 
 DEFAULT_TIMEOUT = 12
@@ -115,6 +118,7 @@ class RSSFeedAdapter(BaseLeadSourceAdapter):
         return []
 
     def fetch_candidates(self, lead_source, payload: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
+        self.last_warning = ""  # adapters are reused singletons; clear stale state
         payload = payload or {}
         rss_items = payload.get("rss_items") or []
         if rss_items:
@@ -139,7 +143,9 @@ class RSSFeedAdapter(BaseLeadSourceAdapter):
         try:
             xml_text = self._http_get_text(lead_source.url)
             root = ET.fromstring(xml_text)
-        except Exception:
+        except Exception as exc:
+            self.last_warning = f"RSS feed unreachable/invalid ({exc}); 0 candidates."
+            logger.warning("RSSFeedAdapter fetch failed for %s: %s", lead_source.url, exc)
             return []
 
         keywords = [k.lower() for k in self._keywords(lead_source, payload)]
@@ -158,11 +164,15 @@ class RSSFeedAdapter(BaseLeadSourceAdapter):
             blob = f"{title} {summary}".lower()
             if keywords and not any(k in blob for k in keywords):
                 continue
+            # Most feeds (e.g. Product Hunt) don't tag an author - fall back
+            # to the link's domain so create_candidate_from_manual() doesn't
+            # silently drop the item for having no raw_name/raw_company.
+            company = "" if author else (urlparse(link).netloc.replace("www.", "") if link else "")
             out.append(
                 self.normalize_candidate(
                     {
                         "name": author,
-                        "company": "",
+                        "company": company,
                         "title": title,
                         "url": link,
                         "text": summary,
@@ -174,10 +184,28 @@ class RSSFeedAdapter(BaseLeadSourceAdapter):
         return out
 
 
+def _resolve_ddg_redirect(href: str) -> str:
+    """
+    DuckDuckGo's HTML results wrap every outbound link in a redirect like
+    //duckduckgo.com/l/?uddg=<url-encoded-target>&rut=... - unwrap it so
+    downstream code (e.g. domain extraction) sees the real destination
+    instead of duckduckgo.com for every single result.
+    """
+    if not href:
+        return href
+    parsed = urlparse(href if "://" in href else f"https:{href}")
+    if parsed.netloc.endswith("duckduckgo.com") and parsed.path == "/l/":
+        target = parse_qs(parsed.query).get("uddg", [""])[0]
+        if target:
+            return unquote(target)
+    return href
+
+
 class GoogleManualSearchAdapter(ManualListAdapter):
     source_type = "google_search"
 
     def fetch_candidates(self, lead_source, payload: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
+        self.last_warning = ""  # adapters are reused singletons; clear stale state
         payload = payload or {}
         manual = super().fetch_candidates(lead_source, payload)
         if manual:
@@ -187,17 +215,22 @@ class GoogleManualSearchAdapter(ManualListAdapter):
         if not keywords:
             return []
 
+        if BeautifulSoup is None:
+            self.last_warning = "BeautifulSoup/lxml not installed; 0 candidates."
+            logger.warning("GoogleManualSearchAdapter: BeautifulSoup unavailable, skipping fetch")
+            return []
+
         limit = self._max_results(payload, default=10)
         out: List[Dict[str, Any]] = []
+        errors: List[str] = []
         for keyword in keywords[:3]:
             query = quote_plus(keyword)
             url = f"https://duckduckgo.com/html/?q={query}"
             try:
                 html = self._http_get_text(url)
-            except Exception:
-                continue
-
-            if BeautifulSoup is None:
+            except Exception as exc:
+                errors.append(f"{keyword!r}: {exc}")
+                logger.warning("GoogleManualSearchAdapter fetch failed for %r: %s", keyword, exc)
                 continue
 
             soup = BeautifulSoup(html, "lxml")
@@ -207,13 +240,19 @@ class GoogleManualSearchAdapter(ManualListAdapter):
                 if not a:
                     continue
                 title = a.get_text(" ", strip=True)
-                href = a.get("href") or ""
+                href = _resolve_ddg_redirect(a.get("href") or "")
                 text = snippet.get_text(" ", strip=True) if snippet else ""
+                # create_candidate_from_manual() discards any item with no
+                # raw_name and no raw_company - a search result never has a
+                # parsed person name, so fall back to the result domain as
+                # "company" (best available signal) rather than silently
+                # dropping every result from this adapter.
+                domain = urlparse(href).netloc.replace("www.", "") if href else ""
                 out.append(
                     self.normalize_candidate(
                         {
                             "name": "",
-                            "company": "",
+                            "company": domain,
                             "title": title,
                             "url": href,
                             "text": text,
@@ -221,7 +260,11 @@ class GoogleManualSearchAdapter(ManualListAdapter):
                     )
                 )
                 if len(out) >= limit:
+                    if errors:
+                        self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
                     return out
+        if errors:
+            self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
         return out
 
 
@@ -229,6 +272,7 @@ class WebsiteDirectoryAdapter(ManualListAdapter):
     source_type = "website_directory"
 
     def fetch_candidates(self, lead_source, payload: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
+        self.last_warning = ""  # adapters are reused singletons; clear stale state
         payload = payload or {}
         manual = super().fetch_candidates(lead_source, payload)
         if manual:
@@ -238,6 +282,8 @@ class WebsiteDirectoryAdapter(ManualListAdapter):
         if not url:
             return []
         if BeautifulSoup is None:
+            self.last_warning = "BeautifulSoup/lxml not installed; 0 candidates."
+            logger.warning("WebsiteDirectoryAdapter: BeautifulSoup unavailable, skipping fetch")
             return []
 
         keywords = [k.lower() for k in self._keywords(lead_source, payload)]
@@ -246,7 +292,9 @@ class WebsiteDirectoryAdapter(ManualListAdapter):
         try:
             html = self._http_get_text(url)
             soup = BeautifulSoup(html, "lxml")
-        except Exception:
+        except Exception as exc:
+            self.last_warning = f"Directory page unreachable/invalid ({exc}); 0 candidates."
+            logger.warning("WebsiteDirectoryAdapter fetch failed for %s: %s", url, exc)
             return []
 
         out: List[Dict[str, Any]] = []
@@ -258,7 +306,10 @@ class WebsiteDirectoryAdapter(ManualListAdapter):
             blob = f"{title} {href}".lower()
             if keywords and not any(k in blob for k in keywords):
                 continue
-            out.append(self.normalize_candidate({"title": title, "url": href, "text": title}))
+            # No name/company here either - see GoogleManualSearchAdapter's
+            # comment above for why the domain fallback matters.
+            company = urlparse(href).netloc.replace("www.", "") if href else ""
+            out.append(self.normalize_candidate({"company": company, "title": title, "url": href, "text": title}))
             if len(out) >= limit:
                 break
         return out
@@ -268,6 +319,7 @@ class GitHubAdapter(ManualListAdapter):
     source_type = "github"
 
     def fetch_candidates(self, lead_source, payload: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
+        self.last_warning = ""  # adapters are reused singletons; clear stale state
         payload = payload or {}
         manual = super().fetch_candidates(lead_source, payload)
         if manual:
@@ -279,12 +331,15 @@ class GitHubAdapter(ManualListAdapter):
 
         limit = self._max_results(payload, default=15)
         out: List[Dict[str, Any]] = []
+        errors: List[str] = []
         for keyword in keywords[:3]:
             query = quote_plus(keyword)
             url = f"https://api.github.com/search/repositories?q={query}&sort=updated&order=desc&per_page=10"
             try:
                 data = self._http_get_json(url)
-            except Exception:
+            except Exception as exc:
+                errors.append(f"{keyword!r}: {exc}")
+                logger.warning("GitHubAdapter fetch failed for %r: %s", keyword, exc)
                 continue
 
             for repo in data.get("items", []):
@@ -301,7 +356,11 @@ class GitHubAdapter(ManualListAdapter):
                     )
                 )
                 if len(out) >= limit:
+                    if errors:
+                        self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
                     return out
+        if errors:
+            self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
         return out
 
 
@@ -313,18 +372,22 @@ class HackerNewsAdapter(BaseLeadSourceAdapter):
     source_type = "hacker_news"
 
     def fetch_candidates(self, lead_source, payload: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
+        self.last_warning = ""  # adapters are reused singletons; clear stale state
         keywords = self._keywords(lead_source, payload)
         if not keywords:
             return []
 
         limit = self._max_results(payload, default=15)
         out: List[Dict[str, Any]] = []
+        errors: List[str] = []
         for keyword in keywords[:3]:
             query = quote_plus(keyword)
             url = f"https://hn.algolia.com/api/v1/search_by_date?query={query}&tags=story&hitsPerPage=15"
             try:
                 data = self._http_get_json(url)
-            except Exception:
+            except Exception as exc:
+                errors.append(f"{keyword!r}: {exc}")
+                logger.warning("HackerNewsAdapter fetch failed for %r: %s", keyword, exc)
                 continue
 
             for hit in data.get("hits", []):
@@ -343,7 +406,11 @@ class HackerNewsAdapter(BaseLeadSourceAdapter):
                     )
                 )
                 if len(out) >= limit:
+                    if errors:
+                        self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
                     return out
+        if errors:
+            self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
         return out
 
 
@@ -351,18 +418,22 @@ class RedditAdapter(BaseLeadSourceAdapter):
     source_type = "reddit"
 
     def fetch_candidates(self, lead_source, payload: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
+        self.last_warning = ""  # adapters are reused singletons; clear stale state
         keywords = self._keywords(lead_source, payload)
         if not keywords:
             return []
 
         limit = self._max_results(payload, default=15)
         out: List[Dict[str, Any]] = []
+        errors: List[str] = []
         for keyword in keywords[:3]:
             query = quote_plus(keyword)
             url = f"https://www.reddit.com/search.json?q={query}&sort=new&limit=15"
             try:
                 data = self._http_get_json(url)
-            except Exception:
+            except Exception as exc:
+                errors.append(f"{keyword!r}: {exc}")
+                logger.warning("RedditAdapter fetch failed for %r: %s", keyword, exc)
                 continue
 
             for child in ((data.get("data") or {}).get("children") or []):
@@ -384,7 +455,11 @@ class RedditAdapter(BaseLeadSourceAdapter):
                     )
                 )
                 if len(out) >= limit:
+                    if errors:
+                        self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
                     return out
+        if errors:
+            self.last_warning = f"{len(errors)} keyword search(es) failed: {'; '.join(errors)}."
         return out
 
 

@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import json
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Any, Optional
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 
 # Get project root directory
 project_root = Path(__file__).parent.parent
+workspace_root = project_root.parents[1]
 
 # Add project root to Python path for imports
 sys.path.insert(0, str(project_root))
@@ -59,35 +61,35 @@ class CentralizedCronManager:
                 'name': 'Foundry Daily Automation',
                 'brand': 'Foundry',
                 'script_path': str(project_root / 'automation' / 'websites' / 'foundry' / 'daily_automation.py'),
-                'schedule': '0 8 * * *',  # Daily at 8 AM
+                'schedule': '0 8 * * *',
                 'description': 'Daily outreach pipeline automation for Foundry brand'
             },
             'open_build_daily': {
                 'name': 'Open Build Daily Automation',
                 'brand': 'Open Build',
-                'script_path': str(project_root / 'open-build-new-website' / 'scripts' / 'run_daily_automation.sh'),
-                'schedule': '0 9 * * *',  # Daily at 9 AM
+                'script_path': str(workspace_root / 'websites' / 'open-build-website' / 'scripts' / 'run_daily_automation.sh'),
+                'schedule': '0 9 * * *',
                 'description': 'Daily automation for Open Build website and outreach'
             },
             'unified_outreach': {
                 'name': 'Multi-Brand Outreach Campaign',
                 'brand': 'All Brands',
                 'script_path': str(project_root / 'automation' / 'run_unified_outreach.py'),
-                'schedule': '0 10 * * *',  # Daily at 10 AM
+                'schedule': '0 10 * * *',
                 'description': 'Unified outreach campaign across all brands'
             },
             'weekly_analytics': {
                 'name': 'Weekly Analytics Report',
                 'brand': 'All Brands',
                 'script_path': str(project_root / 'automation' / 'weekly_analytics_report.py'),
-                'schedule': '0 9 * * 1',  # Mondays at 9 AM
+                'schedule': '0 9 * * 1',
                 'description': 'Weekly analytics and performance report generation'
             },
             'influencer_discovery': {
                 'name': 'Influencer Discovery (All Brands)',
                 'brand': 'All Brands',
                 'script_path': str(project_root / 'automation' / 'run_influencer_discovery.py'),
-                'schedule': '0 6 * * 3',  # Wednesdays at 6 AM
+                'schedule': '0 6 * * 3',
                 'description': 'Automated influencer discovery across all platforms for all brands',
                 'args': ['--all-brands', '--max-per-platform', '10']
             },
@@ -95,7 +97,7 @@ class CentralizedCronManager:
                 'name': 'Influencer Enrichment (All Brands)',
                 'brand': 'All Brands',
                 'script_path': str(project_root / 'automation' / 'influencer_enrichment.py'),
-                'schedule': '0 7 * * 1,4',  # Mondays & Thursdays at 7 AM
+                'schedule': '0 7 * * 1,4',
                 'description': 'Enrich influencer profiles with content, contacts, and updated metrics',
                 'args': ['--all', '--max', '50']
             },
@@ -103,7 +105,7 @@ class CentralizedCronManager:
                 'name': 'Lead Radar Research (Daily)',
                 'brand': 'All Brands',
                 'script_path': str(project_root / 'automation' / 'run_lead_radar_research.py'),
-                'schedule': '0 6 * * *',  # Daily at 6 AM
+                'schedule': '0 6 * * *',
                 'description': 'Run due Lead Radar source discovery jobs and queue candidates for review',
                 'args': ['--limit', '25']
             }
@@ -164,20 +166,18 @@ class CentralizedCronManager:
             
             conn.commit()
         
-        self.logger.info("✅ Cron management database initialized")
+        self.logger.info("Cron management database initialized")
     
     def register_automation_scripts(self):
         """Register all known automation scripts in the database"""
         with sqlite3.connect(self.db_path) as conn:
             for script_id, script_info in self.automation_scripts.items():
-                # Check if script exists
                 existing = conn.execute(
                     'SELECT id FROM cron_jobs WHERE id = ?',
                     (script_id,)
                 ).fetchone()
                 
                 if not existing:
-                    # Insert new script
                     conn.execute('''
                         INSERT INTO cron_jobs (id, name, brand, script_path, schedule, description)
                         VALUES (?, ?, ?, ?, ?, ?)
@@ -190,15 +190,13 @@ class CentralizedCronManager:
                         script_info['description']
                     ))
                     
-                    # Initialize status record
                     conn.execute('''
                         INSERT INTO cron_status (cron_job_id, success_count, failure_count)
                         VALUES (?, 0, 0)
                     ''', (script_id,))
                     
-                    self.logger.info(f"✅ Registered automation script: {script_info['name']}")
+                    self.logger.info(f"Registered automation script: {script_info['name']}")
                 else:
-                    # Update existing script info
                     conn.execute('''
                         UPDATE cron_jobs 
                         SET name = ?, brand = ?, script_path = ?, schedule = ?, description = ?, updated_at = CURRENT_TIMESTAMP
@@ -276,21 +274,17 @@ class CentralizedCronManager:
         managed_jobs = self.get_all_cron_jobs()
         system_jobs = self.get_system_cron_jobs()
         
-        # Combine and categorize
         all_jobs = []
         
-        # Add managed jobs
         for job in managed_jobs:
             job['source'] = 'managed'
             all_jobs.append(job)
         
-        # Add system jobs (filter out duplicates with managed jobs)
         managed_paths = {job['script_path'] for job in managed_jobs}
         for job in system_jobs:
             if job['script_path'] not in managed_paths:
                 all_jobs.append(job)
         
-        # Calculate statistics
         stats = {
             'total_jobs': len(all_jobs),
             'managed_jobs': len(managed_jobs),
@@ -318,30 +312,31 @@ class CentralizedCronManager:
         try:
             script_path = job['script_path']
             
-            # Determine how to execute the script
             if script_path.endswith('.py'):
                 cmd = ['python3', script_path]
             elif script_path.endswith('.sh'):
                 cmd = ['bash', script_path]
             else:
-                # Assume it's a direct command
                 cmd = script_path.split()
             
-            self.logger.info(f"🚀 Executing job {job['name']}: {' '.join(cmd)}")
+            script_info = self.automation_scripts.get(job_id, {})
+            args = script_info.get('args') or []
+            if args:
+                cmd.extend(str(a) for a in args)
             
-            # Execute with timeout and capture output
+            self.logger.info(f"Executing job {job['name']}: {' '.join(cmd)}")
+            
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=3600,  # 1 hour timeout
+                timeout=3600,
                 cwd=str(project_root)
             )
             
             success = result.returncode == 0
             output = result.stdout + result.stderr
             
-            # Update execution tracking
             self._complete_execution_tracking(
                 execution_id,
                 'success' if success else 'failed',
@@ -349,7 +344,6 @@ class CentralizedCronManager:
                 None if success else f"Exit code: {result.returncode}"
             )
             
-            # Update job status
             self._update_job_status(job_id, success, output)
             
             return {
@@ -366,6 +360,64 @@ class CentralizedCronManager:
             self._complete_execution_tracking(execution_id, 'error', '', str(e))
             return {'success': False, 'error': str(e)}
     
+    def install_system_crons(self) -> Dict[str, Any]:
+        """Install managed automation scripts into system crontab."""
+        managed = []
+        for script_id, script_info in self.automation_scripts.items():
+            schedule = script_info.get('schedule', '')
+            command = f"python3 {script_info['script_path']}"
+            args = script_info.get('args', [])
+            if args:
+                command += ' ' + ' '.join(str(a) for a in args)
+            managed.append({
+                'id': script_id,
+                'schedule': schedule,
+                'command': command,
+                'comment': f"# {script_info.get('description', '')}",
+            })
+
+        try:
+            current = subprocess.run(['crontab', '-l'], capture_output=True, text=True)
+            current_text = current.stdout if current.returncode == 0 else ''
+        except Exception:
+            current_text = ''
+        existing_lines = set(line.strip() for line in current_text.splitlines() if line.strip() and not line.strip().startswith('#'))
+
+        new_lines = []
+        installed = 0
+        skipped = 0
+        failed = 0
+        header_present = '# ForgeMarketing managed cron jobs' in current_text
+        if not header_present:
+            new_lines.append('# ForgeMarketing managed cron jobs')
+            new_lines.append('# Auto-installed by CentralizedCronManager. Do not edit manually.')
+            new_lines.append('')
+
+        for job in managed:
+            cron_line = f"{job['schedule']} {job['command']} {job['comment']}"
+            if cron_line in existing_lines:
+                skipped += 1
+                continue
+            new_lines.append(cron_line)
+            installed += 1
+
+        if not new_lines:
+            return {'installed': 0, 'skipped': skipped, 'failed': 0, 'message': 'No changes needed'}
+
+        combined = current_text.rstrip('\n') + '\n' + '\n'.join(new_lines) + '\n'
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.cron') as f:
+                f.write(combined)
+                temp_file = f.name
+            result = subprocess.run(['crontab', temp_file], capture_output=True, text=True)
+            os.unlink(temp_file)
+            if result.returncode != 0:
+                return {'installed': 0, 'skipped': skipped, 'failed': len(managed), 'message': result.stderr.strip()}
+        except Exception as exc:
+            return {'installed': 0, 'skipped': skipped, 'failed': len(managed), 'message': str(exc)}
+
+        return {'installed': installed, 'skipped': skipped, 'failed': failed, 'message': ''}
+
     def get_job_by_id(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Get a specific job by ID"""
         with sqlite3.connect(self.db_path) as conn:
@@ -382,9 +434,9 @@ class CentralizedCronManager:
                 FROM cron_jobs j
                 LEFT JOIN cron_status s ON j.id = s.cron_job_id
                 WHERE j.id = ?
-            ''', (job_id,)).fetchone()
+            ''', (job_id,)).fetchall()
             
-            return dict(job) if job else None
+            return dict(job[0]) if job else None
     
     def get_execution_history(self, job_id: str, limit: int = 10) -> List[Dict[str, Any]]:
         """Get execution history for a specific job"""
@@ -408,9 +460,12 @@ class CentralizedCronManager:
                 VALUES (?, ?, 'running')
             ''', (job_id, datetime.now()))
             conn.commit()
-            return cursor.lastrowid
+            last = cursor.lastrowid
+            if last is None:
+                raise RuntimeError('Failed to create cron execution record')
+            return last
     
-    def _complete_execution_tracking(self, execution_id: int, status: str, output: str, error_message: str = None):
+    def _complete_execution_tracking(self, execution_id: int, status: str, output: str, error_message: Optional[str] = None):
         """Complete tracking a job execution"""
         with sqlite3.connect(self.db_path) as conn:
             conn.execute('''
@@ -423,7 +478,6 @@ class CentralizedCronManager:
     def _update_job_status(self, job_id: str, success: bool, output: str):
         """Update job status after execution"""
         with sqlite3.connect(self.db_path) as conn:
-            # Update or insert status record
             conn.execute('''
                 INSERT INTO cron_status (cron_job_id, last_run, success_count, failure_count, last_output)
                 VALUES (?, ?, ?, ?, ?)
@@ -437,7 +491,7 @@ class CentralizedCronManager:
                 datetime.now(),
                 1 if success else 0,
                 0 if success else 1,
-                output[:1000],  # Limit output length
+                output[:1000],
                 1 if success else 0,
                 0 if success else 1
             ))
@@ -445,7 +499,6 @@ class CentralizedCronManager:
     
     def _extract_job_name(self, command: str) -> str:
         """Extract a human-readable job name from a command"""
-        # Handle common patterns first
         if 'daily_automation' in command:
             return 'Daily Automation'
         elif 'music_outreach' in command:
@@ -465,9 +518,7 @@ class CentralizedCronManager:
         elif 'social' in command:
             return 'Social Media Automation'
         else:
-            # Extract script name from path, avoiding redirection operators
             parts = command.split()
-            # Find the actual script/executable, not redirection parts
             script_part = None
             for part in parts:
                 if part.endswith('.py') or part.endswith('.sh'):
@@ -478,7 +529,6 @@ class CentralizedCronManager:
                 script_name = Path(script_part).stem
                 return script_name.replace('_', ' ').title()
             
-            # If no script found, look for recognizable command patterns
             for part in parts:
                 if not part.startswith('-') and not part.startswith('>') and not part.startswith('2>&1') and '/' in part:
                     script_name = Path(part).stem
@@ -505,8 +555,6 @@ class CentralizedCronManager:
     def _calculate_next_run(self, cron_parts: List[str]) -> str:
         """Calculate next run time from cron schedule (simplified)"""
         try:
-            # This is a simplified calculation
-            # In production, you'd want to use a proper cron parsing library
             minute, hour, day, month, weekday = cron_parts
             
             if minute == '*' and hour == '*':
@@ -537,7 +585,7 @@ if __name__ == "__main__":
     import argparse
     
     parser = argparse.ArgumentParser(description='Centralized Marketing Automation Cron Manager')
-    parser.add_argument('action', choices=['register', 'list', 'execute', 'status'], help='Action to perform')
+    parser.add_argument('action', choices=['register', 'list', 'execute', 'status', 'install-crons'], help='Action to perform')
     parser.add_argument('--job-id', help='Job ID for execute action')
     parser.add_argument('--format', choices=['json', 'table'], default='table', help='Output format')
     
@@ -547,7 +595,14 @@ if __name__ == "__main__":
     
     if args.action == 'register':
         manager.register_automation_scripts()
-        print("✅ All automation scripts registered")
+        print("All automation scripts registered")
+    
+    elif args.action == 'install-crons':
+        result = manager.install_system_crons()
+        if result.get('message'):
+            print(f"Failed: {result['message']}")
+        else:
+            print(f"Installed {result['installed']}, skipped {result['skipped']}, failed {result['failed']}")
     
     elif args.action == 'list':
         jobs = manager.get_all_cron_jobs()
@@ -571,12 +626,12 @@ if __name__ == "__main__":
         
         result = manager.execute_job(args.job_id)
         if result['success']:
-            print(f"✅ Job {args.job_id} executed successfully")
+            print(f"Job {args.job_id} executed successfully")
             if result.get('output'):
                 print("Output:")
                 print(result['output'])
         else:
-            print(f"❌ Job {args.job_id} failed: {result.get('error', 'Unknown error')}")
+            print(f"Job {args.job_id} failed: {result.get('error', 'Unknown error')}")
     
     elif args.action == 'status':
         status = manager.get_combined_cron_status()
@@ -584,7 +639,7 @@ if __name__ == "__main__":
             print(json.dumps(status, indent=2, default=str))
         else:
             stats = status['stats']
-            print(f"📊 Cron Job Status Summary")
+            print("Cron Job Status Summary")
             print(f"Total Jobs: {stats['total_jobs']}")
             print(f"Managed Jobs: {stats['managed_jobs']}")
             print(f"System Jobs: {stats['system_jobs']}")

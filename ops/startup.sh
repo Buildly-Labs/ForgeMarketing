@@ -16,6 +16,9 @@ NC='\033[0m' # No Color
 # Configuration
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_DIR="${PROJECT_ROOT}/.venv"
+export PYTHON_BIN="${PYTHON_BIN:-$VENV_DIR/bin/python}"   # migrations use the app's own environment
+export OLLAMA_HOST="${OLLAMA_HOST:-alderaan.home:11434}"   # AI runs on alderaan, never this Mac
+BIND_HOST="${BIND_HOST:-127.0.0.1}"                       # local admin: this Mac only (holds SMTP keys)
 PORT=8002
 SKIP_VENV=false
 CLEAN_MODE=false
@@ -146,7 +149,7 @@ while [[ $# -gt 0 ]]; do
             CLEAN_MODE=true
             shift
             ;;
-        setup|start|stop|restart)
+        setup|start|stop|restart|status)
             COMMAND="$1"
             shift
             ;;
@@ -329,7 +332,10 @@ print('Database initialization complete!')
         fi
 
         if ! run_marketing_migrations; then
-            exit 1
+            if [ "${STRICT_MIGRATIONS:-false}" = "true" ]; then
+                exit 1
+            fi
+            print_warning "Migrations didn't apply (see above); starting with the database as it is"
         fi
         
         # Step 9: Run smoke tests
@@ -397,7 +403,12 @@ print('Database initialization complete!')
         print_info "Server port: $PORT"
 
         if ! run_marketing_migrations; then
-            exit 1
+            if [ "${STRICT_MIGRATIONS:-false}" = "true" ]; then
+                exit 1
+            fi
+            # The local database predates migration tracking (its tables already exist); the cron jobs use it
+            # as it is, so the admin still starts. Hosted (Digital Ocean) runs its own migrations.
+            print_warning "Migrations didn't apply (see above); starting with the database as it is"
         fi
         
         print_success "Configuration complete!"
@@ -433,12 +444,12 @@ print('Database initialization complete!')
         echo ""
         
         # Use gunicorn if available, fall back to flask run
-        if python3 -c "import gunicorn" 2>/dev/null; then
+        if "$VENV_DIR/bin/python" -c "import gunicorn" 2>/dev/null; then
             print_info "Using Gunicorn server..."
-            nohup gunicorn --bind "0.0.0.0:$PORT" --workers "$GUNICORN_WORKERS" --timeout 120 --reload "${APP_FILE}:app" > "$LOG_FILE" 2>&1 &
+            nohup "$VENV_DIR/bin/python" -m gunicorn --bind "$BIND_HOST:$PORT" --workers "$GUNICORN_WORKERS" --timeout 120 --reload "${APP_FILE}:app" > "$LOG_FILE" 2>&1 &
         else
             print_info "Using Flask development server..."
-            nohup python3 -m flask run --host 0.0.0.0 --port "$PORT" > "$LOG_FILE" 2>&1 &
+            nohup "$VENV_DIR/bin/python" -m flask run --host "$BIND_HOST" --port "$PORT" > "$LOG_FILE" 2>&1 &
         fi
         
         SERVER_PID=$!
@@ -447,6 +458,9 @@ print('Database initialization complete!')
         # Give it a moment to start and check if it's still running
         sleep 2
         if kill -0 "$SERVER_PID" 2>/dev/null; then
+            mkdir -p "$PROJECT_ROOT/data"
+            printf '{"pid": %s, "port": %s, "url": "http://127.0.0.1:%s", "started_at": "%s"}\n' \
+                "$SERVER_PID" "$PORT" "$PORT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PROJECT_ROOT/data/runtime.json"
             print_success "Server started successfully (PID: $SERVER_PID)"
             print_info "View logs with: tail -f $LOG_FILE"
         else
@@ -490,6 +504,15 @@ print('Database initialization complete!')
         fi
         ;;
         
+    status)
+        if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+            echo "running (pid $(cat "$PID_FILE")) on :$PORT"
+        else
+            echo "stopped"
+            exit 1
+        fi
+        ;;
+
     restart)
         print_header "Restarting ForgeMark Server"
         
