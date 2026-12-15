@@ -8,7 +8,7 @@ export PATH="/usr/local/bin:/usr/bin:/bin"
 export HOME="/Users/greglind"
 
 # Change to project directory
-cd "/Users/greglind/Projects/open-build/open-build-new-website"
+cd "/Users/greglind/Projects/Buildly/open-build/open-build-new-website"
 
 # Load environment variables
 if [ -f .env ]; then
@@ -16,15 +16,15 @@ if [ -f .env ]; then
 fi
 
 # Log start time
-echo "$(date): Starting Open Build weekly analytics report..." >> "/Users/greglind/Projects/open-build/open-build-new-website/logs/cron.log"
+echo "$(date): Starting Open Build weekly analytics report..." >> "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/cron.log"
 
 # Generate weekly report
-"/Users/greglind/Projects/open-build/open-build-new-website/.venv/bin/python" "/Users/greglind/Projects/open-build/open-build-new-website/scripts/outreach_automation.py" --report >> "/Users/greglind/Projects/open-build/open-build-new-website/logs/weekly_analytics.log" 2>> "/Users/greglind/Projects/open-build/open-build-new-website/logs/weekly_analytics_errors.log"
+"/Users/greglind/Projects/Buildly/open-build/open-build-new-website/.venv/bin/python" "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/scripts/outreach_automation.py" --report >> "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/weekly_analytics.log" 2>> "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/weekly_analytics_errors.log"
 
 # Send comprehensive weekly analytics email
-"/Users/greglind/Projects/open-build/open-build-new-website/.venv/bin/python" -c "
+"/Users/greglind/Projects/Buildly/open-build/open-build-new-website/.venv/bin/python" -c "
 import sys
-sys.path.append('/Users/greglind/Projects/open-build/open-build-new-website/scripts')
+sys.path.append('/Users/greglind/Projects/Buildly/open-build/open-build-new-website/scripts')
 from outreach_automation import OutreachAutomation
 import asyncio
 from datetime import datetime, timedelta
@@ -100,6 +100,6 @@ Week Ending: {datetime.now().strftime('%Y-%m-%d')}
     print('Weekly analytics report sent successfully')
 
 asyncio.run(send_weekly_report())
-" >> "/Users/greglind/Projects/open-build/open-build-new-website/logs/cron.log" 2>&1
+" >> "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/cron.log" 2>&1
 
-echo "$(date): Weekly analytics report completed" >> "/Users/greglind/Projects/open-build/open-build-new-website/logs/cron.log"
+echo "$(date): Weekly analytics report completed" >> "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/cron.log"

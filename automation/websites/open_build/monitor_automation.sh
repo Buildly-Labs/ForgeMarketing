@@ -10,8 +10,8 @@ echo ""
 
 echo "📊 Recent Automation Runs:"
 echo "-------------------------"
-if [ -f "/Users/greglind/Projects/open-build/open-build-new-website/logs/cron.log" ]; then
-    tail -10 "/Users/greglind/Projects/open-build/open-build-new-website/logs/cron.log"
+if [ -f "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/cron.log" ]; then
+    tail -10 "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/cron.log"
 else
     echo "No cron log found"
 fi
@@ -20,7 +20,7 @@ echo ""
 echo "📈 Database Status:"
 echo "-------------------"
 if [ -f "outreach_automation.db" ]; then
-    "/Users/greglind/Projects/open-build/open-build-new-website/.venv/bin/python" -c "
+    "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/.venv/bin/python" -c "
 import sqlite3
 conn = sqlite3.connect('outreach_automation.db')
 cursor = conn.cursor()
@@ -42,8 +42,8 @@ echo ""
 
 echo "📝 Log Files:"
 echo "-------------"
-if [ -d "/Users/greglind/Projects/open-build/open-build-new-website/logs" ]; then
-    ls -la "/Users/greglind/Projects/open-build/open-build-new-website/logs"/*.log 2>/dev/null || echo "No log files found"
+if [ -d "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs" ]; then
+    ls -la "/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs"/*.log 2>/dev/null || echo "No log files found"
 else
     echo "Log directory not found"
 fi
@@ -56,7 +56,7 @@ echo ""
 
 echo "🔧 Quick Commands:"
 echo "------------------"
-echo "• Manual run: /Users/greglind/Projects/open-build/open-build-new-website/.venv/bin/python /Users/greglind/Projects/open-build/open-build-new-website/outreach_automation.py --run"
-echo "• Generate report: /Users/greglind/Projects/open-build/open-build-new-website/.venv/bin/python /Users/greglind/Projects/open-build/open-build-new-website/outreach_automation.py --report"
-echo "• View logs: tail -f /Users/greglind/Projects/open-build/open-build-new-website/logs/daily_automation.log"
+echo "• Manual run: /Users/greglind/Projects/Buildly/open-build/open-build-new-website/.venv/bin/python /Users/greglind/Projects/Buildly/open-build/open-build-new-website/outreach_automation.py --run"
+echo "• Generate report: /Users/greglind/Projects/Buildly/open-build/open-build-new-website/.venv/bin/python /Users/greglind/Projects/Buildly/open-build/open-build-new-website/outreach_automation.py --report"
+echo "• View logs: tail -f /Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/daily_automation.log"
 echo "• Check cron: crontab -l | grep 'Open Build'"

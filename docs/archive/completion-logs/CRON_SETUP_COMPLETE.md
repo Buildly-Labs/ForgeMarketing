@@ -4,7 +4,7 @@
 
 ### ⏰ **Daily Automation**
 - **Time**: 9:00 AM every day
-- **Command**: `/Users/greglind/Projects/open-build/open-build-new-website/run_daily_automation.sh`
+- **Command**: `/Users/greglind/Projects/Buildly/open-build/open-build-new-website/run_daily_automation.sh`
 - **Functions**:
   - Discover new targets from startup publications, communities, platforms
   - Send up to 15 personalized outreach emails
@@ -14,7 +14,7 @@
 
 ### 📊 **Weekly Analytics Report**
 - **Time**: 8:00 AM every Sunday
-- **Command**: `/Users/greglind/Projects/open-build/open-build-new-website/run_weekly_analytics.sh`
+- **Command**: `/Users/greglind/Projects/Buildly/open-build/open-build-new-website/run_weekly_analytics.sh`
 - **Functions**:
   - Generate comprehensive weekly performance report
   - Analyze 7-day trends and metrics
@@ -33,7 +33,7 @@
 
 ## 📁 **Logging & Monitoring**
 
-### **Log Files Location**: `/Users/greglind/Projects/open-build/open-build-new-website/logs/`
+### **Log Files Location**: `/Users/greglind/Projects/Buildly/open-build/open-build-new-website/logs/`
 - `daily_automation.log` - Main automation activity
 - `daily_automation_errors.log` - Detailed logs and warnings
 - `weekly_analytics.log` - Weekly report generation
